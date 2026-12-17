@@ -1,0 +1,5 @@
+target/
+cache/
+*.log
+*config*.json
+

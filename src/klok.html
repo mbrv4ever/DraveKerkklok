@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<title>DraveKerkklok</title>
+<style>
+  :root{ --bg:#0b1020; --panel:#141a2c; --panel2:#1b2236; --line:#2c3550; --txt:#eef1f6; --mute:#b9c2d6; --accent:#e6be5a; --blue:#5fa2e8; }
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0}
+  body{background:radial-gradient(circle at 50% 20%,#1a2340,#0b1020 70%);color:var(--txt);font:17px/1.4 'Segoe UI',system-ui,sans-serif;display:flex;flex-direction:column;user-select:none;overflow:hidden}
+  button,select,input{font:inherit;color:inherit}
+  .kop{display:flex;align-items:center;gap:10px;padding:12px 16px 0}
+  .kop img{width:34px;height:34px;border-radius:8px}
+  .kop h1{font-size:21px;margin:0;flex:1}
+  .klokvak{display:flex;justify-content:center;padding:6px 0 0}
+  canvas{width:280px;height:280px}
+  .tijd{text-align:center;font-size:40px;font-weight:700;letter-spacing:1px;margin-top:-4px}
+  .volgende{text-align:center;color:var(--mute);font-size:16px;min-height:24px}
+  .status{text-align:center;color:var(--accent);font-weight:700;min-height:26px;font-size:17px}
+  .kaart{background:var(--panel);border:1px solid var(--line);border-radius:14px;margin:10px 16px;padding:12px 14px}
+  .rij{display:flex;align-items:center;gap:10px;margin:8px 0}
+  .rij .l{flex:1}
+  select{background:#0e1322;border:1px solid var(--line);border-radius:8px;padding:6px 8px;font-size:17px}
+  input[type=range]{flex:1;accent-color:var(--accent)}
+  .knop{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:10px 6px;cursor:pointer;font-size:15.5px;flex:1;white-space:nowrap}
+  .knop:hover{border-color:var(--accent)}
+  .groot{width:100%;font-size:18px;font-weight:700;padding:12px;border-radius:12px;cursor:pointer;border:1px solid var(--line)}
+  .aan{background:var(--accent);color:#1b1404;border-color:var(--accent)}
+  .uit{background:var(--panel2);color:var(--mute)}
+  .vink{width:22px;height:22px;accent-color:var(--accent)}
+  .voet{margin-top:auto;display:flex;gap:12px;align-items:center;padding:8px 16px;font-size:14px;color:var(--mute)}
+  .voet a{color:var(--blue);cursor:pointer}
+  .voet .sp{flex:1}
+</style>
+</head>
+<body>
+<div class="kop"><img id="logo" alt=""><h1>DraveKerkklok</h1></div>
+<div class="klokvak"><canvas id="klok" width="600" height="600"></canvas></div>
+<div class="tijd" id="tijd">--:--</div>
+<div class="volgende" id="volgende"></div>
+<div class="status" id="status"></div>
+
+<div class="kaart">
+  <button class="groot aan" id="bAan"></button>
+  <div class="rij"><span class="l" id="lVan"></span><select id="van"></select><span id="lTot"></span><select id="tot"></select></div>
+  <div class="rij"><span id="lVol" style="min-width:78px"></span><input type="range" id="vol" min="10" max="100" step="5"></div>
+  <div class="rij"><button class="knop" id="p1"></button><button class="knop" id="p2"></button><button class="knop" id="pU"></button></div>
+  <label class="rij"><input type="checkbox" class="vink" id="auto"><span id="lAuto"></span></label>
+</div>
+
+<div class="voet"><span id="vNaam">DraveKerkklok</span><span class="sp"></span><a id="taal"></a><a id="donatie">♥ Donatie</a></div>
+
+<script>
+(function(){
+'use strict';
+const cfg = window.__kkCfg || {};
+const send=(cmd,d)=>{ try{ window.ipc.postMessage(JSON.stringify(Object.assign({cmd},d||{}))); }catch(_){} };
+const $=id=>document.getElementById(id);
+function lang(){ const l=(cfg.lang||'').toLowerCase(); if(l==='nl'||l==='en') return l; return ((navigator.language||'nl').toLowerCase().indexOf('nl')===0)?'nl':'en'; }
+const TX={
+ nl:{aan:'🔔 De klok slaat', uit:'🔕 De klok is stil', van:'Overdag van', tot:'tot', vol:'Volume', p1:'Kwartier', p2:'Halfuur', pU:'Heel uur', auto:'Starten als de computer aangaat',
+     vlg:'Volgende slag: ', om:' om ', slag:' slag', slagen:' slagen', nacht:'Het is nacht: de klok is stil tot ', slaat:'De klok slaat ', taal:'English', stil:'De klok staat op stil'},
+ en:{aan:'🔔 The clock strikes', uit:'🔕 The clock is silent', van:'Daytime from', tot:'to', vol:'Volume', p1:'Quarter', p2:'Half hour', pU:'Full hour', auto:'Start when the computer starts',
+     vlg:'Next strike: ', om:' at ', slag:' strike', slagen:' strikes', nacht:'It is night: the clock is silent until ', slaat:'The clock strikes ', taal:'Nederlands', stil:'The clock is set to silent'}
+};
+function T(k){ return TX[lang()][k]; }
+function pad(n){ return (n<10?'0':'')+n; }
+
+/* ---- instellingen ---- */
+if(cfg.aan===undefined) cfg.aan=true;
+if(cfg.van===undefined) cfg.van=8;
+if(cfg.tot===undefined) cfg.tot=22;
+if(cfg.vol===undefined) cfg.vol=70;
+function zet(k,v){ cfg[k]=v; send('cfg',{key:k,value:v}); }
+
+function vul(){
+  $('logo').src=cfg.logo||''; $('vNaam').textContent='DraveKerkklok '+(cfg.version||'');
+  $('bAan').textContent= cfg.aan?T('aan'):T('uit'); $('bAan').className='groot '+(cfg.aan?'aan':'uit');
+  $('lVan').textContent=T('van'); $('lTot').textContent=T('tot'); $('lVol').textContent=T('vol');
+  $('p1').textContent='🔔 '+T('p1'); $('p2').textContent='🔔 '+T('p2'); $('pU').textContent='🔔 '+T('pU');
+  $('lAuto').textContent=T('auto'); $('taal').textContent=T('taal');
+  [['van',cfg.van],['tot',cfg.tot]].forEach(([id,v])=>{ const s=$(id); s.innerHTML=''; for(let h=0;h<=24;h++){ const o=document.createElement('option'); o.value=h; o.textContent=pad(h)+':00'; s.appendChild(o); } s.value=v; });
+  $('vol').value=cfg.vol; $('auto').checked=!!cfg.autostart;
+  bijwerken();
+}
+$('bAan').onclick=()=>{ zet('aan',!cfg.aan); vul(); };
+$('van').onchange=()=>{ zet('van',+$('van').value); bijwerken(); };
+$('tot').onchange=()=>{ zet('tot',+$('tot').value); bijwerken(); };
+$('vol').onchange=()=>zet('vol',+$('vol').value);
+$('auto').onchange=()=>send('autostart',{aan:$('auto').checked});
+$('p1').onclick=()=>send('proef',{slagen:1,soort:'kwartier'});
+$('p2').onclick=()=>send('proef',{slagen:2,soort:'kwartier'});
+$('pU').onclick=()=>{ const h=new Date().getHours()%12||12; send('proef',{slagen:h,soort:'uur'}); };
+$('taal').onclick=()=>{ zet('lang',lang()==='en'?'nl':'en'); vul(); };
+$('donatie').onclick=()=>send('open_url',{url:'https://paypal.me/roger076'});
+document.addEventListener('contextmenu',e=>e.preventDefault());
+
+/* ---- wanneer slaat hij? (zelfde regels als de app) ---- */
+function overdag(h,m){ const t=h*60+m; return t>=cfg.van*60 && t<=cfg.tot*60 && cfg.van<cfg.tot; }
+function slagenOp(h,m){ if(m===0) return h%12||12; if(m===30) return 2; if(m===15||m===45) return 1; return 0; }
+function bijwerken(){
+  const nu=new Date(); $('tijd').textContent=pad(nu.getHours())+':'+pad(nu.getMinutes());
+  if(!cfg.aan){ $('volgende').textContent=T('stil'); return; }
+  let t=new Date(nu.getTime()); t.setSeconds(0,0); t.setMinutes(Math.floor(t.getMinutes()/15)*15+15);
+  for(let i=0;i<200;i++){ if(overdag(t.getHours(),t.getMinutes())){ const n=slagenOp(t.getHours(),t.getMinutes()); $('volgende').textContent=T('vlg')+n+(n===1?T('slag'):T('slagen'))+T('om')+pad(t.getHours())+':'+pad(t.getMinutes()); return; } t=new Date(t.getTime()+15*60000); }
+  $('volgende').textContent='';
+}
+
+/* ---- klokgezicht ---- */
+const cv=$('klok'), c=cv.getContext('2d');
+const ROM=['XII','I','II','III','IIII','V','VI','VII','VIII','IX','X','XI'];
+function teken(){
+  const W=600, R=270, nu=new Date(); c.clearRect(0,0,W,W); c.save(); c.translate(W/2,W/2);
+  // gouden rand
+  const g=c.createRadialGradient(0,0,R*0.8,0,0,R*1.05); g.addColorStop(0,'#8a6a22'); g.addColorStop(0.5,'#f0d27a'); g.addColorStop(1,'#7a5a18');
+  c.fillStyle=g; c.beginPath(); c.arc(0,0,R+18,0,7); c.fill();
+  // wijzerplaat
+  const w=c.createRadialGradient(-60,-80,20,0,0,R); w.addColorStop(0,'#fbf7ea'); w.addColorStop(1,'#e8dfc6'); c.fillStyle=w; c.beginPath(); c.arc(0,0,R,0,7); c.fill();
+  // minuutstreepjes
+  for(let i=0;i<60;i++){ const a=i*Math.PI/30; c.strokeStyle='#2a2a33'; c.lineWidth=i%5?2:5; c.beginPath(); c.moveTo(Math.sin(a)*(R-14),-Math.cos(a)*(R-14)); c.lineTo(Math.sin(a)*(R-(i%5?26:36)),-Math.cos(a)*(R-(i%5?26:36))); c.stroke(); }
+  // romeinse cijfers
+  c.fillStyle='#22222b'; c.font='bold 40px "Times New Roman",Cambria,serif'; c.textAlign='center'; c.textBaseline='middle';
+  ROM.forEach((r,i)=>{ const a=i*Math.PI/6; c.save(); c.translate(Math.sin(a)*(R-72),-Math.cos(a)*(R-72)); c.rotate(a); c.fillText(r,0,0); c.restore(); });
+  const h=nu.getHours()%12, m=nu.getMinutes(), s=nu.getSeconds()+nu.getMilliseconds()/1000;
+  wijzer((h+m/60)*Math.PI/6, R*0.52, 16, '#1b1b22', true);
+  wijzer((m+s/60)*Math.PI/30, R*0.78, 10, '#1b1b22', true);
+  wijzer(s*Math.PI/30, R*0.82, 3, '#b8322a', false);
+  c.fillStyle='#d9b354'; c.beginPath(); c.arc(0,0,16,0,7); c.fill();
+  c.restore();
+}
+function wijzer(a,l,b,k,pijl){
+  c.save(); c.rotate(a); c.fillStyle=k; c.shadowColor='rgba(0,0,0,0.3)'; c.shadowBlur=8; c.shadowOffsetY=3;
+  c.beginPath(); c.moveTo(-b/2,l*0.15); c.lineTo(-b/2,-l*0.8); if(pijl){ c.lineTo(-b*1.6,-l*0.82); c.lineTo(0,-l); c.lineTo(b*1.6,-l*0.82); } else c.lineTo(0,-l); c.lineTo(b/2,-l*0.8); c.lineTo(b/2,l*0.15); c.closePath(); c.fill(); c.restore();
+}
+function lus(){ teken(); requestAnimationFrame(lus); }
+setInterval(bijwerken, 5000);
+
+/* ---- vanuit de app ---- */
+window.KK={
+  slaat(n){ $('status').textContent=T('slaat')+n+(n===1?T('slag'):T('slagen')); clearTimeout(KK.t); KK.t=setTimeout(()=>{ $('status').textContent=''; bijwerken(); }, Math.max(4000,n*2300+2500)); },
+  autostart(a){ cfg.autostart=a; $('auto').checked=a; }
+};
+vul(); lus();
+send('ready');
+})();
+</script>
+</body>
+</html>
